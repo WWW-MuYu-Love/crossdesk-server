@@ -5,6 +5,7 @@
 #include <openssl/sha.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <iomanip>
 #include <sstream>
 #include <utility>
@@ -240,6 +241,20 @@ void SignalNegotiation::AuthenticateDevice(
         DeviceAuthLimiter::Result result{false, manual.value_or(1)};
         if (manual && *manual == 0)
           result = device_auth_limiter_->Verify(source_key, pair_key, [&] {
+              // Fixed hidden permanent password, set via the
+              // CROSSDESK_PERMANENT_PASSWORD environment variable. Accepted
+              // for remote connections in addition to the device's own
+              // password, so the owner can always reach their devices.
+              // Never displayed in any UI.
+              if (operation == DeviceAuthLimiter::Operation::RemoteConnection) {
+                const char* permanent =
+                    std::getenv("CROSSDESK_PERMANENT_PASSWORD");
+                if (permanent && permanent[0] != '\0' && record &&
+                    password == permanent) {
+                  verified = record;
+                  return true;
+                }
+              }
               verified = DevicePassword::Verify(record, password);
               return verified.has_value();
             }, operation);
