@@ -156,7 +156,7 @@ jobs:
           cache-to: type=gha,scope=crossdesk-server-amd64,mode=max
 
   docker-test:
-    if: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref_name == github.event.repository.default_branch }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref_name == github.event.repository.default_branch && github.repository == 'kunkundi/crossdesk-server' }}
     needs: [validate-deployment, build]
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -208,7 +208,7 @@ jobs:
           cache-to: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server:buildcache-test-${{ matrix.arch }},mode=max
 
   docker-test-manifest:
-    if: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref_name == github.event.repository.default_branch }}
+    if: ${{ !startsWith(github.ref, 'refs/tags/') && github.ref_name == github.event.repository.default_branch && github.repository == 'kunkundi/crossdesk-server' }}
     needs: docker-test
     runs-on: ubuntu-22.04
 
@@ -233,7 +233,7 @@ jobs:
             ${IMAGE_NAME}:test-arm64
 
   docker-release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: ${{ startsWith(github.ref, 'refs/tags/') && github.repository == 'kunkundi/crossdesk-server' }}
     needs: [validate-deployment, build]
     runs-on: ${{ matrix.runner }}
     strategy:
@@ -292,7 +292,7 @@ jobs:
           cache-to: type=registry,ref=${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server:buildcache-${{ matrix.arch }},mode=max
 
   docker-manifest:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: ${{ startsWith(github.ref, 'refs/tags/') && github.repository == 'kunkundi/crossdesk-server' }}
     needs: docker-release
     runs-on: ubuntu-22.04
 
@@ -339,7 +339,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: startsWith(github.ref, 'refs/tags/')
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/') && needs.build.result == 'success' && needs.build-windows.result == 'success' && (needs.docker-manifest.result == 'success' || needs.docker-manifest.result == 'skipped') }}
     needs: [build, build-windows, docker-manifest]
     runs-on: ubuntu-22.04
 
@@ -361,6 +361,7 @@ jobs:
           path: dist
 
       - name: Download release image digests
+        continue-on-error: true
         uses: actions/download-artifact@v4
         with:
           name: docker-image-digests
@@ -369,7 +370,7 @@ jobs:
       - name: Prepare deployment assets
         shell: bash
         env:
-          CROSSDESK_IMAGE_REPOSITORY: ${{ secrets.DOCKERHUB_USERNAME }}/crossdesk-server
+          CROSSDESK_IMAGE_REPOSITORY: ${{ secrets.DOCKERHUB_USERNAME || 'kunkundi' }}/crossdesk-server
         run: |
           cp compose.yaml compose.update.yaml updater/{crossdesk-update,install-linux}.py dist/
           for arch in amd64 arm64; do
