@@ -149,7 +149,7 @@
       'Signing in…': '正在登录…',
       'A live view of your clients and remote connections.': '实时掌握客户端在线状态与远程连接情况。',
       'Settings': '设置',
-      'Refresh preferences apply to Overview, Server resources and connection limits in this browser.': '设置保存在当前浏览器，适用于运行概览、服务器资源和信令连接上限。',
+      'Refresh preferences apply to Overview, Connection quality, Server resources and connection limits in this browser.': '设置保存在当前浏览器，适用于运行概览、连接质量、服务器资源和信令连接上限。',
       'Auto-refresh': '自动刷新',
       'Refresh interval': '刷新间隔',
       'Manual refresh': '手动刷新',
@@ -190,22 +190,24 @@
       'Active sessions': '活动会话',
       'Client overview': '客户端概览',
       'Connection quality': '连接质量',
+      'Connection statistics are unavailable.': '暂无可用的连接统计数据。',
+      'Controller type': '控制端类型',
+      'Connections are grouped by the controller at join time. Mobile includes iOS and Android. All also includes CLI and earlier connections without a category.': '按加入会话时的控制端类型分类。移动端包括 iOS 和 Android。“全部”还包含 CLI 和开始分类前的历史连接。',
       'Period': '统计时段',
       'Today': '今日',
       'Yesterday': '昨日',
       'Last 7 days': '近 7 天',
-      'Ever direct': '曾经直连率',
-      'Initially direct': '首次直连率',
-      'Relay to direct': '中继转直连率',
-      'Route coverage': '线路上报覆盖率',
-      'New joins': '新连接',
-      'Used direct': '曾直连',
-      'Relay only': '仅中继',
+      'Overall direct rate': '整体直连率',
+      'Initial direct rate': '初始直连率',
+      'Relay-to-direct rate': '中继转直连率',
+      'Route reporting rate': '线路上报率',
+      'New joins': '新连接总数',
+      'No report': '线路未上报',
       'No data for this period': '该时段尚未开始采集',
       'Partial data since {time}': '自 {time} 起采集，覆盖部分时段',
       'Each new join counts once on its start date in Beijing time. Resuming a session adds no new join. The last 7 days include today.': '每次成功加入远控会话计一次，按北京时间归入发起日，恢复会话不重复计数。近 7 天含今日。',
-      'We follow the first peer to report a route. Direct rates use reported connections. Ever direct includes initial and later direct routes, including LAN connections.': '统计跟踪最先上报线路的一端。两项直连率以已上报线路的连接为分母。曾经直连包含首次直连与后续转直连，也包括局域网直连。',
-      'Relay upgrades count connections that became direct among those initially relayed. Coverage is the share of joins with a route report. A dash means no sample.': '中继转直连率表示初始中继的连接中曾转为直连的比例。上报覆盖率表示所有新连接中已上报线路的比例。无样本时显示 —。',
+      'Both direct rates use connections with a reported route. The initial rate counts direct routes at first report. The overall rate also includes connections that switched from relay to direct. We follow the first peer to report and count LAN connections as direct.': '整体直连率和初始直连率都按已上报线路的连接数计算。初始直连只看首次上报，整体直连还包括中继转直连。线路以最先上报的一端为准，局域网直连也计入。',
+      'The relay-to-direct rate is the share of initially relayed connections that switched to direct. The route reporting rate and the bar cover all new connections. Gray indicates a missing route report. A dash means no data for that rate.': '中继转直连率表示最初使用中继的连接中，有多少转为直连。线路上报率表示全部新连接中有多少上报了线路。分布条包含全部新连接，灰色表示线路未上报。无样本时显示 —。',
       'Beijing time · resets at 00:00': '北京时间 · 每日 00:00 划分',
       'Counting rules': '统计口径',
       'Online now': '当前在线',
@@ -338,8 +340,9 @@
       element.dataset.i18n = key;
       element.dataset.i18nValues = JSON.stringify(values);
       element.textContent = t(key, values);
-      if ((id === 'refresh-error' || id === 'resource-error') && ['', 'Connection error', 'Failed to refresh lists'].includes(key)) {
-        const status = document.getElementById(id === 'resource-error' ? 'resource-refresh-status' : 'refresh-status');
+      const status = element.classList.contains('refresh-error') &&
+        element.closest('[data-page]')?.querySelector('.refresh-status');
+      if (status && ['', 'Connection error', 'Failed to refresh lists'].includes(key)) {
         status.classList.toggle('failed', Boolean(key));
         renderRefreshStatus(status);
       }
@@ -367,7 +370,8 @@
     }
 
     function updateRefreshTime() {
-      document.getElementById('last-refresh').textContent = lastRefreshAt
+      const id = currentPage === 'quality' ? 'quality-last-refresh' : 'last-refresh';
+      document.getElementById(id).textContent = lastRefreshAt
         ? new Date(lastRefreshAt).toLocaleTimeString(locale()) : t('never');
     }
 
@@ -388,7 +392,7 @@
     new ResizeObserver(revealActiveNavLink).observe(dashboardNav);
 
     const pagePath = window.location.pathname.replace(/\/$/, '');
-    const pageLabels = {overview: 'Overview', resources: 'Server resources', data: 'Data management',
+    const pageLabels = {overview: 'Overview', quality: 'Connection quality', resources: 'Server resources', data: 'Data management',
       risk: 'Risk controls', announcements: 'Announcements', settings: 'Settings', about: 'About'};
     const currentPage = Array.from(dashboardNav.querySelectorAll('[data-page-link]'))
       .find(link => link.pathname === pagePath)?.dataset.pageLink || 'overview';
@@ -431,6 +435,7 @@
     let listRefreshPending = false;
     const refreshPage = {
       overview: refreshLists,
+      quality: refreshStats,
       resources: refreshResources,
       settings: () => {
         if (!document.getElementById('settings-access').hidden) refreshResources();
@@ -538,12 +543,18 @@
       if (currentPage === 'risk') { loadRisk(); if (!listTimer) listTimer = setInterval(loadRisk, 5000); }
       if ((currentPage === 'resources' || currentPage === 'settings') && !currentResources) refreshResources();
       if (currentPage === 'overview') refreshLists();
+      if (currentPage === 'quality' && !lastRefreshAt) refreshStats();
       schedulePageRefresh();
     }
 
     function showLogin(message, values = {}) {
+      ++statsRefreshSerial;
+      qualityRefreshButton.disabled = false;
+      lastRefreshAt = 0;
+      updateRefreshTime();
       connectionStats = null;
       renderConnectionQuality();
+      setMessage('quality-error', '');
       ++runtimeGeneration;
       for (const panel of runtimePanels) panel.replaceChildren();
       document.getElementById('auth-loading').classList.add('hidden');
@@ -1307,22 +1318,32 @@
     document.getElementById('capacity-default').addEventListener('click', () => { void saveCapacity(null); });
 
     let connectionStats = null;
-    let qualityPeriod = 'today';
-    const qualityButtons = document.querySelectorAll('.quality-periods button');
-    qualityButtons.forEach(button => button.addEventListener('click', () => {
-      qualityPeriod = button.dataset.period;
-      qualityButtons.forEach(item => {
-        const active = item.dataset.period === qualityPeriod;
-        item.classList.toggle('active', active);
-        item.setAttribute('aria-pressed', String(active));
-      });
-      renderConnectionQuality();
-    }));
+    let statsRefreshSerial = 0;
+    const qualityRefreshButton = document.getElementById('quality-refresh');
+    qualityRefreshButton.addEventListener('click', refreshStats);
+    const qualityKinds = document.querySelector('.quality-kinds');
+    const qualityPeriods = document.querySelector('.quality-periods');
+    for (const group of [qualityKinds, qualityPeriods]) {
+      const buttons = group.querySelectorAll('button');
+      buttons.forEach(button => button.addEventListener('click', () => {
+        buttons.forEach(item => {
+          item.classList.toggle('active', item === button);
+          item.setAttribute('aria-pressed', String(item === button));
+        });
+        renderConnectionQuality();
+      }));
+    }
 
     function renderConnectionQuality() {
+      if (currentPage !== 'quality') return;
       document.getElementById('connection-quality').classList.toggle('hidden', !connectionStats);
+      document.getElementById('quality-unavailable').classList.toggle('hidden', !lastRefreshAt || !!connectionStats);
       if (!connectionStats) return;
-      const period = connectionStats[qualityPeriod];
+      qualityKinds.classList.toggle('hidden', !connectionStats.by_kind);
+      const kind = qualityKinds.querySelector('.active').dataset.kind;
+      const series = kind === 'all' || !connectionStats.by_kind
+        ? connectionStats : connectionStats.by_kind[kind];
+      const period = series[qualityPeriods.querySelector('.active').dataset.period];
       const {total = 0, initial_direct = 0, initial_relay = 0, relay_to_direct = 0} = period ?? {};
       const reported = initial_direct + initial_relay;
       const direct = initial_direct + relay_to_direct;
@@ -1350,7 +1371,7 @@
       } else if (period.partial) {
         const time = new Intl.DateTimeFormat(locale(), {timeZone: 'Asia/Shanghai',
           month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-        }).format(new Date(connectionStats.started_at * 1000));
+        }).format(new Date(series.started_at * 1000));
         setMessage('quality-note', 'Partial data since {time}', {time});
       } else {
         setMessage('quality-note', '');
@@ -1362,13 +1383,18 @@
         document.getElementById('server-version').textContent = stats.server_version;
         document.getElementById('about-server-version').textContent = stats.server_version;
       }
+      lastRefreshAt = Date.now();
+      updateRefreshTime();
+      if (currentPage === 'quality') {
+        connectionStats = stats.connection_stats;
+        renderConnectionQuality();
+      }
+      if (currentPage !== 'overview') return;
       setMetric('metric-devices', stats.online_pc_client_count ?? stats.online_device_count);
       setMetric('metric-mobile', stats.online_mobile_client_count ?? 0);
       setMetric('metric-web', stats.online_web_client_count);
       setMetric('metric-cli', stats.online_cli_client_count ?? 0);
       setMetric('metric-sessions', stats.active_connection_count);
-      connectionStats = stats.connection_stats;
-      renderConnectionQuality();
       const daily = stats.daily_active_controllers;
       for (const kind of ['pc', 'mobile', 'web', 'cli']) {
         for (const period of ['today', 'yesterday']) {
@@ -1388,8 +1414,6 @@
       const recovery = document.getElementById('recovery-count');
       setMessage('recovery-count', 'Recovering: {count}', {count: stats.recovering_connection_count || 0});
       recovery.classList.toggle('hidden', !stats.recovering_connection_count);
-      lastRefreshAt = Date.now();
-      updateRefreshTime();
     }
 
     function updateLiveDurations(root = document) {
@@ -1407,25 +1431,27 @@
     }
 
     async function refreshStats() {
-      let response;
+      const button = currentPage === 'quality' ? qualityRefreshButton : null;
+      const errorId = button ? 'quality-error' : 'refresh-error';
+      if (button?.disabled) return false;
+      if (button) button.disabled = true;
+      const serial = ++statsRefreshSerial;
       try {
-        response = await fetch('/api/admin/stats', {credentials: 'same-origin', signal: AbortSignal.timeout(12000)});
+        const response = await fetch('/api/admin/stats', {credentials: 'same-origin', signal: AbortSignal.timeout(12000)});
+        if (serial !== statsRefreshSerial) return false;
+        if (response.status === 401) { showLogin(''); return false; }
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (serial !== statsRefreshSerial) return false;
+        applyStats(data.stats);
+        setMessage(errorId, '');
+        return true;
       } catch (_) {
-        setMessage('refresh-error', 'Connection error');
+        if (serial === statsRefreshSerial) setMessage(errorId, 'Connection error');
         return false;
+      } finally {
+        if (button && serial === statsRefreshSerial) button.disabled = false;
       }
-      if (response.status === 401) {
-        showLogin('');
-        return false;
-      }
-      if (!response.ok) {
-        setMessage('refresh-error', 'Connection error');
-        return false;
-      }
-      const data = await response.json();
-      setMessage('refresh-error', '');
-      applyStats(data.stats);
-      return true;
     }
 
     async function refreshLists() {
